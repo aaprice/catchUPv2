@@ -27,8 +27,12 @@ def run(cmd: list[str]) -> str | None:
 
 def main() -> None:
     print(f"python {sys.version.split()[0]}  {OK if sys.version_info >= (3, 11) else BAD + ' need 3.11+'}")
-    for tool in ("git", "ollama", "opencode", "claude", "node", "npx", "llama-server"):
+    for tool in ("git", "ollama", "opencode", "claude", "node", "npx"):
         print(f"{tool:<8} {OK if shutil.which(tool) else BAD}")
+    # llama-server only required for LLM_PROFILE=llamacpp; otherwise optional
+    need_llama = os.getenv("LLM_PROFILE") == "llamacpp"
+    llama = OK if shutil.which("llama-server") else (BAD if need_llama else WARN + " optional (only for LLM_PROFILE=llamacpp)")
+    print(f"llama-server {llama}")
 
     vram_gb = None
     smi = run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
