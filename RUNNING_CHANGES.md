@@ -2,6 +2,19 @@
 
 Log of setup/tooling changes. Newest on top. Caveman style.
 
+## 2026-10-12 — chat_memory.py: ground Mirela in real stock
+
+**Why:** system prompt only had name + persona, no stock -> Mirela hallucinate ("cursed potions").
+**Change (user applied by hand) — `modules/01_raw_api/chat_memory.py`:** build `SYSTEM` from `shop.json` stock + `items.json` name/value/description, plus "ONLY things you sell / never invent" rule.
+**Docs:** `modules/01_raw_api/README.md` walkthrough + "Grounding" note (why stock in prompt, temp no fix hallucination, M03 `list_stock` tool later).
+**Verified:** `/dump` show all 6 stock items incl. Health Potion x3, 20 gold, heals 15 hp. pytest 27 pass.
+
+## 2026-10-12 — LEARNED.md: Mirela hallucination + temperature
+
+- New `LEARNED.md` entry: why Mirela invent "cursed" potions (stock not in prompt) + what temperature do/no do. Docs only, no code change.
+- New `LEARNED.md` entry: how add stock to Mirela system prompt (A: persona text hack, B: build prompt from shop.json + items.json). Docs only.
+- Tidy old "agent = server?" entry: raw `claude -p` paste -> standard `## date — question` heading; drop stale "Not saved yet" note.
+
 ## 2026-10-12 — test: shop stock ids must exist
 
 **Why:** `health_potion` dangling ref in `shop.json` slip past pytest. No test check shop -> items link.

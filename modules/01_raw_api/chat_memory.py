@@ -15,8 +15,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from lib import get_llm  # noqa: E402
 
-shop = json.loads((Path(__file__).resolve().parents[2] / "game/data/shop.json").read_text())
-SYSTEM = f"You are {shop['merchant']}. {shop['persona']} Keep replies under 40 words."
+root = Path(__file__).resolve().parents[2]
+shop = json.loads((root / "game/data/shop.json").read_text())
+# SYSTEM = f"You are {shop['merchant']}. {shop['persona']} Keep replies under 40 words."
+items = {i["id"]: i for i in json.loads((root / "game/data/items.json").read_text())}
+
+stock_lines = "\n".join(
+    f"- {items[iid]['name']} x{qty}, {items[iid]['value']} gold: {items[iid]['description']}"
+    for iid, qty in shop["stock"].items()
+)
+
+
+
+SYSTEM = (
+    f"You are {shop['merchant']}. {shop['persona']}\n"
+    f"Your stock (the ONLY things you sell):\n{stock_lines}\n"
+    "Never invent items, prices, or effects not listed. Keep replies under 40 words."
+)
+
 
 llm = get_llm()
 history: list[dict] = []

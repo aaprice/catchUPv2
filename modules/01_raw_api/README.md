@@ -50,6 +50,8 @@ history.append({"role": "assistant", "content": reply.text})
 ```
 Watch prompt tokens climb per turn → long chats cost quadratic-ish total tokens. Why harnesses compact (M04).
 
+**Grounding:** `SYSTEM` built from `shop.json` stock + `items.json` (name, price, description) + "never invent" rule. Model know only what in context — without stock list, Mirela hallucinate items/effects ("cursed potions"). Low temperature no fix that; it only make same guess every time. `/dump` to see exact prompt. (Later: tool call `list_stock` instead of pasting data, M03.)
+
 ## Prompting essentials (only ones that matter)
 
 1. **Be specific about output**: format, length, audience. "Max 40 words" beats "be concise".
