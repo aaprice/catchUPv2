@@ -19,6 +19,12 @@ def test_content_loads(db):
     assert "gravewarden" in db.enemies
 
 
+def test_shop_stock_ids_exist(db):
+    shop = json.loads((db.data_dir / "shop.json").read_text(encoding="utf-8"))
+    unknown = [iid for iid in shop["stock"] if iid not in db.items]
+    assert not unknown, f"shop stocks unknown item ids: {unknown}"
+
+
 def test_level_01_valid(db):
     r = validate_level(db.load_level("level_01"), db)
     assert r.ok, r.as_feedback()

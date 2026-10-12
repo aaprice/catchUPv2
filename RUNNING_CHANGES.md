@@ -2,6 +2,14 @@
 
 Log of setup/tooling changes. Newest on top. Caveman style.
 
+## 2026-10-12 — test: shop stock ids must exist
+
+**Why:** `health_potion` dangling ref in `shop.json` slip past pytest. No test check shop -> items link.
+**Change — `tests/test_game.py`:**
+- New `test_shop_stock_ids_exist(db)`: read `shop.json` from `db.data_dir`, every `stock` key must be in `db.items`. Fail msg list bad ids.
+- Same idea as `ContentDB.reload()` loot check (enemy loot -> items), but for shop.
+**Verified:** pytest 27 pass. Negative check: inject `bogus_item` into stock -> test fail `shop stocks unknown item ids: ['bogus_item']`. File restored after.
+
 ## 2026-10-12 — add health_potion item
 
 - `game/data/shop.json` stock had `health_potion: 3` -> id not in `items.json` (dangling ref; tests no catch).
