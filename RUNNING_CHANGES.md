@@ -2,6 +2,12 @@
 
 Log of setup/tooling changes. Newest on top. Caveman style.
 
+## 2026-10-12 — add health_potion item
+
+- `game/data/shop.json` stock had `health_potion: 3` -> id not in `items.json` (dangling ref; tests no catch).
+- Added to `items.json`: `health_potion`, potion, power 3 (heals 15 hp), value 20. Sits between red_tonic (10 hp) and phoenix_draught (25 hp).
+- Checked: pydantic `Item` validate OK, all shop ids resolve, pytest green.
+
 ## 2026-10-12 — add LEARNED.md
 
 - New `LEARNED.md` at repo root. Q&A log of user questions + answers. Newest on top.
