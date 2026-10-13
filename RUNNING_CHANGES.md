@@ -2,6 +2,22 @@
 
 Log of setup/tooling changes. Newest on top. Caveman style.
 
+## 2026-10-12 — validate_content.py hook: check shop.json
+
+- User wrote (DIY) shop branch in `.claude/hooks/validate_content.py`: `shop.json` no longer skipped; excluded from level branch; new branch check root = dict, `stock` key exist, `stock` = dict, every stock id in `items.json`. Bad JSON -> `problems` msg, not crash.
+- Bonus (Claude wrote): each stock qty must be int >= 0 (bool rejected — `True` is an int subclass). Tested: -3, 'lots', true, 1.5 -> blocked; 0 -> ok.
+- Cleanup (Claude): restored `- ` bullets in block reason; removed dead/exercise-step comments + trailing whitespace.
+- Why: same rule as `test_shop_stock_ids_exist`, but fire on every edit -> Claude see error immediately, not only at `pytest`.
+- Verified (temp copy `game/data/generated/shop.json`, deleted after): valid -> silent; `dragon_egg` -> block; missing `}` -> block w/ JSON error; `stock` as list -> block (was `TypeError` crash before fix); 2 bad ids -> both listed; `level_01.json` still silent. pytest 27 pass.
+
+## 2026-10-12 — M01 Ex 2 done: `/tokens` in chat_memory.py
+
+- User wrote (DIY) `/tokens` in `modules/01_raw_api/chat_memory.py`: own counters `total_in`/`total_out`/`calls` + bonus last-call prompt tok, cross-checked vs `llm.total_usage`. Docstring + help line updated.
+- `INSTRUCTIONS.md`: Ex 2 ticked in checklist + heading marked ✅.
+- `LEARNED.md`: new entry — how PostToolUse hook check works (`validate_content.py` walkthrough, test by hand, which event per check).
+- `LEARNED.md`: new entry — robust AI dev env: checks (layer 1) > context files (layer 2) > orchestration (layer 3).
+- `LEARNED.md`: new entry — real-world "forgetting" (compaction, new session, subagents, sliding window) vs cumulative tokens + efficiency trade-offs.
+
 ## 2026-10-12 — chat_memory.py: ground Mirela in real stock
 
 **Why:** system prompt only had name + persona, no stock -> Mirela hallucinate ("cursed potions").
@@ -57,3 +73,16 @@ Install cmd only hide in comment of `modules/11_open_models/serving/llamacpp_ser
   `.\modules\11_open_models\serving\llamacpp_server.ps1 -Model C:\path\model.gguf` (port 8080, stop with Ctrl+C).
 - Switch back: profile back to `qwen3-8b`.
 - GPU 6 GB VRAM -> pick small GGUF (~4B, or 8B Q4). Script default `gemma-4-26b` no fit.
+
+## Add M01 exercise walkthrough
+- New `modules/01_raw_api/INSTRUCTIONS.md`: per-exercise what/why/steps/done-when, hidden solution sketches.
+- Explains tokens (in/out, stateless resend, N²/2 growth) before `/tokens` exercise. Points at existing `llm.total_usage` in `lib/llm.py`.
+- Ex 1 (streaming) marked done — already in working copy of `hello.py`.
+
+## Fix hello.py indent
+- Streaming `with` block in `modules/01_raw_api/hello.py`: 6-space -> 4-space indent. No behavior change.
+- Dropped the matching nit from M01 `INSTRUCTIONS.md`.
+
+## hello.py: stitch streamed text into final response
+- Streaming loop collects each chunk's `content` into `parts`; on `done` chunk, sets `resp["message"]["content"] = "".join(parts)`.
+- Why: last NDJSON chunk = stats only, empty content -> trimmed RESPONSE showed `""`. Now shows full answer.

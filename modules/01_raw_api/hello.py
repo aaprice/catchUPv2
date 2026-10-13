@@ -28,7 +28,7 @@ request_body = {
         {"role": "system", "content": "You are terse game-design expert. Max 2 sentences."},
         {"role": "user", "content": prompt},
     ],
-    "stream": False,                                 # True = tokens arrive as NDJSON chunks
+    "stream": True,                                 # True = tokens arrive as NDJSON chunks
     "options": {"temperature": 0.7, "num_ctx": 8192},
 }
 if MODEL.startswith(("qwen3", "gpt-oss")):
@@ -39,8 +39,24 @@ print(json.dumps(request_body, indent=2))
 
 req = urllib.request.Request(f"{HOST}/api/chat", data=json.dumps(request_body).encode(),
                              headers={"Content-Type": "application/json"})
+# with urllib.request.urlopen(req, timeout=300) as r:
+#     resp = json.loads(r.read())
+
+parts = []                              # collect pieces; final chunk has stats only
 with urllib.request.urlopen(req, timeout=300) as r:
-    resp = json.loads(r.read())
+    print("\n=== STREAM")
+    for line in r:                      # HTTP body is iterable line by line
+        if not line.strip():
+            continue
+        chunk = json.loads(line)        # each line = one complete JSON object
+        print(chunk["message"]["content"], end="", flush=True)   # flush = show now
+        parts.append(chunk["message"]["content"])
+        if chunk.get("done"):
+            resp = chunk                # the last chunk holds the stats
+            resp["message"]["content"] = "".join(parts)   # stitch full answer back in
+            break
+print()
+print(resp)
 
 print("\n=== RESPONSE (trimmed)")
 print(json.dumps({k: resp[k] for k in ("model", "message", "done_reason", "prompt_eval_count", "eval_count",

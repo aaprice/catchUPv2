@@ -3,6 +3,193 @@
 Q&A log of things asked while learning. Newest on top. Caveman style.
 Entry format: `## YYYY-MM-DD — <question>` then answer (full explanation, code/ASCII ok).
 
+## 2026-10-12 — How put a check in a hook that runs after every edit?
+
+Repo already have one: `.claude/hooks/validate_content.py`.
+
+**Mechanism:**
+```
+Claude calls Edit/Write ──► edit happens ──► Claude Code runs your hook script
+                                              stdin  = JSON describing the tool call
+                                              stdout = optional JSON verdict
+                                                 │
+                     ┌───────────────────────────┴──────────────┐
+                 exit 0, no output                     {"decision":"block","reason":"..."}
+                 = all good, carry on                  = reason sent to Claude as feedback,
+                                                         Claude fixes it immediately
+```
+Analogy: git pre-commit hook, but fire after every single file write, error go to AI not you.
+
+**Step 1 — register in `.claude/settings.json`** (already there):
+```json
+"hooks": {
+  "PostToolUse": [
+    {
+      "matcher": "Edit|Write|MultiEdit",
+      "hooks": [{
+        "type": "command",
+        "command": "uv run --quiet --project \"${CLAUDE_PROJECT_DIR}\" python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/validate_content.py\""
+      }]
+    }
+  ]
+}
+```
+- `PostToolUse` = run after tool. `PreToolUse` = before, can block call (`guard_bash.py` do that for Bash).
+- `matcher` = regex on tool name. Only file edits trigger.
+- `${CLAUDE_PROJECT_DIR}` = path work whatever dir Claude in.
+
+**Step 2 — script skeleton:**
+```python
+data = json.load(sys.stdin)                       # {"tool_name":"Edit","tool_input":{"file_path":...},...}
+fp = data.get("tool_input", {}).get("file_path", "")
+
+# 1. filter: only care about game/data/*.json, exit 0 otherwise
+try:
+    rel = Path(fp).resolve().relative_to(ROOT / "game" / "data")
+except ValueError:
+    sys.exit(0)
+
+# 2. run the real check (same validator the tests use)
+lv, errs = validate_json(Level, p.read_text(encoding="utf-8"))
+...
+
+# 3. report: print a block verdict with readable errors
+if problems:
+    print(json.dumps({"decision": "block",
+                      "reason": f"{rel} is INVALID:\n- " + "\n- ".join(problems[:12]) + "\nFix and re-validate."}))
+sys.exit(0)
+```
+Three rules:
+1. **Filter early.** Fire on every edit -> exit right away for files no care about.
+2. **Reuse real check.** Call same `validate_level` tests use -> one definition of "valid".
+3. **Specific, capped errors.** "unknown enemy id X at line 4", max 12 -> Claude can fix, context no flooded.
+
+Gotcha: `PostToolUse` "block" no undo edit — file already written. Just force Claude deal with it now. Prevent write at all -> `PreToolUse`.
+
+**Step 3 — test by hand.** Hook = script reading JSON on stdin -> call directly (PowerShell, repo root):
+```powershell
+'{"tool_input":{"file_path":"game/data/level_01.json"}}' | uv run python .claude/hooks/validate_content.py
+```
+No output = valid. Break copy of level under `game/data/generated/`, point command at it -> see block JSON. In Claude Code, `/hooks` show what registered.
+
+**Right event per check:**
+
+| Check | Speed | Hook |
+|---|---|---|
+| Validate JSON, lint/format one file | ms | `PostToolUse` every edit |
+| Block dangerous command | ms | `PreToolUse` (`guard_bash.py`) |
+| Full `pytest` run | seconds | `Stop`, when Claude say done (`stop_gate.py`) |
+
+Full suite after every edit = too slow + noisy (tests often red mid-change) -> `stop_gate.py` wait until Claude try finish. Opt-in: `New-Item .claude/stop_gate.on`. Check `stop_hook_active` -> Claude no stuck in infinite "not done" loop.
+
+OpenCode same idea as JS plugin: `.opencode/plugins/ember-guard.js`.
+
+## 2026-10-12 — Best practice for robust AI dev env (context limits etc)? .md files + manager AI spawning agents, or tests every agent can judge itself by?
+
+Both, not equal weight. **Checks = foundation.** `.md` files + manager agent = optimizations on top.
+
+**Why checks first.** Every agent unreliable some way: forget, context compacted, make things up, small local model. One thing that hold no matter which agent running = **check that give same result regardless who run it**.
+
+```
+                 robustness comes from...
+   ┌──────────────────────────────────────────────┐
+ 3 │ orchestration (manager + subagents)          │  save context, add parallelism
+ 2 │ context files (.md, skills, memory)          │  agent start smarter
+ 1 │ deterministic checks (tests, validators,     │  agent can't be wrong *silently*
+   │ linters, types) + git checkpoints            │
+   └──────────────────────────────────────────────┘
+   layer 1 missing -> layers 2+3 just produce confident garbage faster
+```
+Analogy: CI pipeline on high-turnover team. Docs help new hires ramp; pipeline stop bad merges, whoever wrote code.
+
+**Layer 1 — checks any agent can run:**
+- **Deterministic, one command.** Repo already do: `uv run pytest` (MockLLM, no model needed), `validate_level_json` MCP tool, `game/` free of randomness -> brand-new agent can judge own work.
+- **Machine-readable feedback.** "Line 4: unknown enemy id `goblin_king`" -> agent fix own mistake. "FAILED" -> no.
+- **Close loop automatically.** Check in hook after every edit, not rely on agent remember. Rules in `AGENTS.md` = suggestions model may skip; hooks always run.
+- **No self-grading with tests agent can edit.** Agent under pressure "fix" failing test by weakening it. Defenses:
+  - protect test files with hook / permission rule
+  - review diffs touching tests
+  - **independent verifier**: separate agent, no stake in result, only checks. Repo's `qa-verifier` = exactly that.
+- **Git = checkpoint.** Small commits -> any agent's mess undo in one step.
+
+**Layer 2 — context files done right:**
+- **Always-loaded file short.** `AGENTS.md` / `CLAUDE.md` paid every call (N² lesson from Ex 2) -> rules + commands only.
+- **Long material -> skills.** Only one-line description sit in context; body load when relevant. How `ember-content`, `level-forge` work.
+- **Facts, not diary.** Memory/docs record decisions + constraints. No repeat what code / git history already say -> go stale, waste tokens.
+- **Files point to checks.** "content must validate, run X" -> layer 2 = signpost to layer 1.
+
+**Layer 3 — manager + subagents, deliberately.**
+
+Buys:
+- **Isolated context.** Subagent read 50 files, return 10-line conclusion -> manager context stay clean. Real win.
+- **Parallelism** for independent work (research 3 libraries at once).
+- **Specialization.** Narrow tools + narrow prompt = fewer ways go wrong (`level-designer` only level tools).
+
+Costs:
+- **Every spawn start cold**, re-read what manager knew (forgetting tax). Multi-agent run often burn several x tokens of single agent.
+- **Hand-offs lossy.** Manager brief = lossy summary; errors compound across hops.
+- **Coordination bugs:** two agents edit same file, contradictory instructions.
+
+Rule of thumb: start single agent + good checks. Split off only when subtask context-heavy, parallelizable, or need restricted tools. Give each subagent **verifiable done condition** ("return when `pytest` green + level validates"), not "do your best".
+
+**Pattern that hold up:**
+```
+you/manager ─► worker (narrow tools, clear brief, done = check passes)
+                 │  edit ─► hook runs check ─► fix ─► repeat
+                 ▼
+             verifier (separate agent or plain CI, can't edit tests)
+                 ▼
+             git commit (checkpoint)
+```
+Course build each piece: harness loops (M02–M04), multi-agent (later), evals in capstone. Evals = layer 1 for prompts: change prompt/model -> eval suite tell if quality held, like pytest for code.
+
+**Bottom line:** checks good enough any agent can tell if work correct; context files short; spawn agents to isolate context, not for own sake.
+
+## 2026-10-12 — Real-world case where agent "forgets" but total tokens stay? How hit efficiency?
+
+Context: `/tokens` exercise in `chat_memory.py`. `/forget` -> per-call prompt tok drop back near system-prompt size, cumulative total keep all past spend.
+
+**Where real agents forget, total keep counting:**
+
+1. **Context window full -> compaction (most common).** Claude Code auto-summarize old history near model limit (or manual `/compact`, `/clear`).
+```
+before compact: [system, 180 msgs of history .......... ] = 150k tok/call
+after compact:  [system, "summary: user fixing X, tried Y"] =  8k tok/call
+cumulative:     2.1M ──────────────────────────────► 2.1M (spent stays spent)
+```
+   Lost = detail: exact error text 40 turns ago, file mentioned once, "don't touch level_01.json". Summary keep gist, drop specifics.
+
+2. **New session next day.** Agent start with zero history = `/forget`. Why repo has `AGENTS.md` + memory files: important facts re-injected every call -> small fixed cost per call instead of re-learn everything.
+
+3. **Subagents.** Spawned subagent (e.g. `level-designer`) start cold, no see parent conversation -> re-read files parent already read. Its tokens still add to session total.
+
+4. **Chatbot sliding window.** Support bot keep last N msgs. Order number given turn 1 -> gone by turn 30 -> bot ask again, or worse, make one up.
+
+**Efficiency — cut both ways.**
+
+Benefits:
+- **Cost per call drop.** Every future call cheaper. Total ≈ N²/2 -> cutting history flatten curve from here on.
+- **Faster.** Fewer prompt tok -> first token sooner. Local Ollama feel this a lot.
+- **Better answers.** Models attend less to middle of very long context ("lost in the middle" / "context rot"). Short focused context often beat long noisy one.
+
+Costs:
+- **Re-discovery.** Dropped thing that matter must be found again: re-read file, re-run test, re-ask user. Pay those tokens twice.
+- **Mistakes from missing detail.** Re-break thing already fixed; ignore rule given earlier because summarized away.
+- **Prompt-cache loss.** APIs cache unchanged prompt prefix; cached tokens billed ~10% normal price (local engines reuse saved prompt state same way). Compaction rewrite prefix -> next call full price. Never compact = own problem: growing history -> growing bill every call.
+
+```
+analogy: CPU cache eviction
+  evict (forget)   -> frees space, later accesses faster
+  cache miss later -> expensive reload from "disk" (re-read files, re-ask user)
+  good policy = evict what you won't need, pin what you will (memory files)
+```
+
+**Takeaways:**
+- Cumulative total = sunk cost. Only tell what spent. Keep/drop decisions -> based on cost of *future* calls.
+- Skill = choosing *what* forget: keep facts, rules, current goal; drop old tool output, dead ends, chit-chat. M04 (compaction) cover this. Tool results usually cut first: big + go stale.
+
+Demo: tell Mirela your name, `/forget`, ask your name -> gone. Re-explain = new tokens on top of already-spent.
+
 ## 2026-10-12 — How manually add shop items to Mirela's system prompt?
 
 System prompt = one string built at `modules/01_raw_api/chat_memory.py:18-19`. Whatever in string = all Mirela know. Two ways get stock in.
