@@ -2,6 +2,11 @@
 
 Log of setup/tooling changes. Newest on top. Caveman style.
 
+## 2026-10-12 — live hook test + LEARNED.md
+
+- Live test in fresh session: added `dragon_egg` x2 to `shop.json` -> hook flagged INVALID; Claude kept edit (user said stock only). Reverted `shop.json` + that session's log entry via `git checkout`. pytest 27 pass.
+- `LEARNED.md`: new entry — shop hook check code, review lessons (never crash, shape before content, bool ⊂ int, `!r`), test-on-copy, PostToolUse = feedback not veto.
+
 ## 2026-10-12 — validate_content.py hook: check shop.json
 
 - User wrote (DIY) shop branch in `.claude/hooks/validate_content.py`: `shop.json` no longer skipped; excluded from level branch; new branch check root = dict, `stock` key exist, `stock` = dict, every stock id in `items.json`. Bad JSON -> `problems` msg, not crash.

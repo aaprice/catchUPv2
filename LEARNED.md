@@ -3,6 +3,61 @@
 Q&A log of things asked while learning. Newest on top. Caveman style.
 Entry format: `## YYYY-MM-DD — <question>` then answer (full explanation, code/ASCII ok).
 
+## 2026-10-12 — What learn building shop.json hook check + live-testing it?
+
+Task: extend `.claude/hooks/validate_content.py` (PostToolUse) so editing `shop.json` block if stock id not in `items.json`. Same rule as `test_shop_stock_ids_exist`, but fire every edit -> Claude know immediately, not only at `pytest`.
+
+**Final shop branch:**
+```python
+elif p.name == "shop.json":
+    try:
+        shop_data = json.loads(p.read_text(encoding="utf-8"))   # read file Claude EDITED (p), not hardcoded path
+        if not isinstance(shop_data, dict):
+            problems.append("shop.json root must be a dictionary/object.")
+        elif "stock" not in shop_data:
+            problems.append("Missing 'stock' key in shop.json.")
+        elif not isinstance(shop_data["stock"], dict):
+            problems.append("'stock' must be an object mapping item_id -> quantity")
+        else:
+            for iid, qty in shop_data["stock"].items():
+                if iid not in db.items:
+                    problems.append(f"unknown stock id '{iid}' (not in items.json)")
+                if not isinstance(qty, int) or isinstance(qty, bool) or qty < 0:
+                    problems.append(f"stock '{iid}' quantity must be a whole number >= 0, got {qty!r}")
+    except json.JSONDecodeError as e:
+        problems.append(f"JSON syntax error in shop.json: {e}")
+```
+Plus: remove `shop.json` from early-exit skip; add `"shop.json"` to level-branch exclusions (else validated as level -> nonsense errors).
+
+**Lessons from review:**
+- **Hook must never crash.** Crash = exit 1 = non-blocking error -> only *user* see traceback, *Claude* see nothing, bad file stay. Found: `"stock": [{"id": ...}]` -> `TypeError: unhashable type: 'dict'`. Fix = check type, not just key exist. Rule: anything unexpected -> message in `problems`.
+- **Validate in order, shape before content:** is JSON? -> is dict? -> has `stock`? -> `stock` is dict? -> ids valid? Each step guard next (`.items()` safe only after dict check).
+- **`bool` subclass of `int`.** `isinstance(True, int)` = `True` -> `"iron_key": true` slip through bare int check. Exclude bool explicitly.
+- **`{qty!r}`** = repr -> `got 'lots'` (string, quoted) vs `got 5` (number). Error say what kind of wrong.
+- **Keep error format readable.** `"\n- ".join(...)` bullets -> multiple errors scannable. Rewriting unrelated code (the print) = diff noise, regressions sneak in.
+- **No dead code / exercise-step comments.** `#or p.name == ...` = git already keep history. `# 2.`, `# 3 & 4.` describe tutorial, not code.
+- **Test on copy, not real file.** Hook read `p` -> copy to `game/data/generated/shop.json`, pipe path in, delete after:
+```powershell
+Copy-Item game/data/shop.json game/data/generated/shop.json
+'{"tool_input":{"file_path":"game/data/generated/shop.json"}}' | uv run python .claude/hooks/validate_content.py
+Remove-Item game/data/generated/shop.json
+```
+  Cases: valid (silent) · unknown id · missing `}` · stock as list · bad qty (-3, 'lots', true, 1.5; 0 ok) · regression `level_01.json` (silent).
+
+**Live test (fresh Claude session, "add dragon_egg x2 to Mirela's stock", told "stock only, no item def"):**
+- Hook fired -> Claude learned `dragon_egg` INVALID. Loop work.
+- Claude **kept** edit anyway, because user explicitly said so, and logged "known broken". Honest, follow user.
+- => **PostToolUse block = feedback, not veto.** File already written. Hard stop = `PreToolUse` on Edit/Write (inspect new content *before* write), like `guard_bash.py` for shell.
+```
+PreToolUse  block -> write never happen        (gate)
+PostToolUse block -> write happened, Claude told (sensor)
+Stop        block -> "not done", keep working   (back-pressure, stop_gate.py)
+```
+- Fresh agent appended its `RUNNING_CHANGES.md` entry at **bottom**, file say "newest on top". = written instructions skippable; checks not. (Layer 2 vs Layer 1, see robust-env entry.)
+- Retry without "don't create item" -> see Claude self-fix (remove line or create item).
+
+Cleanup: `git checkout game/data/shop.json RUNNING_CHANGES.md` -> `git status` clean, pytest 27 pass.
+
 ## 2026-10-12 — How put a check in a hook that runs after every edit?
 
 Repo already have one: `.claude/hooks/validate_content.py`.
