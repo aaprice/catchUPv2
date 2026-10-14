@@ -108,7 +108,7 @@ DIY version: `total_in += reply.usage.get("in", 0)` right after the `llm.chat(..
 
 ---
 
-## Exercise 3 ★★ — `hello_openai.py` (same request, OpenAI dialect)
+## Exercise 3 ★★ — `hello_openai.py` (same request, OpenAI dialect)  ✅ (you've done this)
 
 **What:** new file `modules/01_raw_api/hello_openai.py`. Send the same chat request to Ollama's OpenAI-compatible endpoint `http://localhost:11434/v1/chat/completions`. Print the raw response. Compare with `hello.py`'s output.
 
@@ -225,7 +225,7 @@ print(resp["content"][0]["text"], resp["usage"], resp["stop_reason"])
 
 - [x] 1. Streaming in `hello.py`
 - [x] 2. `/tokens` in `chat_memory.py` + 10-turn experiment
-- [ ] 3. `hello_openai.py` + list 3 shape differences
+- [x] 3. `hello_openai.py` + list 3 shape differences
 - [ ] 4. Few-shot Mirela, before/after comparison + token cost
 - [ ] 5. `hello_anthropic.py`
 

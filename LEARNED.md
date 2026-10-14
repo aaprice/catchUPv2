@@ -3,6 +3,67 @@
 Q&A log of things asked while learning. Newest on top. Caveman style.
 Entry format: `## YYYY-MM-DD — <question>` then answer (full explanation, code/ASCII ok).
 
+## 2026-10-13 — M01 ex3: what change when same request go to OpenAI-format endpoint? (hello_openai.py)
+
+Same Ollama server, same model, different endpoint + JSON shape:
+```
+                    ┌─► /api/chat              (Ollama native, hello.py)
+hello_*.py ──POST──►│   localhost:11434
+                    └─► /v1/chat/completions   (OpenAI format, hello_openai.py)
+              same model, same weights, different request/response JSON
+```
+Most of world (vLLM, LM Studio, llama.cpp, OpenRouter, Gemini compat...) speak OpenAI format -> learn once, talk to anything. Differences = what `lib/llm.py` adapter paper over (like JDBC driver hide vendor SQL quirks).
+
+**Request changes (native -> OpenAI):**
+- URL `/api/chat` -> `/v1/chat/completions`
+- `temperature` top-level, not inside `options`
+- drop `options`, `num_ctx`, `think` (Ollama-only)
+- `max_tokens` optional cap on output
+- non-streaming first: one JSON easier to compare than chunk stream
+
+**Response differences (filled from real output):**
+
+| | Ollama native | OpenAI format |
+|---|---|---|
+| answer text | `message.content` | `choices[0].message.content` (**list** of choices) |
+| tokens | `prompt_eval_count` / `eval_count` | `usage.prompt_tokens` / `usage.completion_tokens` (+ `total_tokens`) |
+| stop reason | `done_reason` | `choices[0].finish_reason` (`stop` / `length`) |
+| timing | `total_duration`, `eval_duration` (ns) | **none** — measure yourself |
+| reasoning | `think: false` turn off | separate `message.reasoning` field; `think` ignored |
+| caching | — | `usage.prompt_tokens_details.cached_tokens` |
+
+**Parsing code:**
+```python
+t0 = time.perf_counter()
+with urllib.request.urlopen(req, timeout=300) as r:
+    resp = json.loads(r.read())
+elapsed = time.perf_counter() - t0
+
+answer = resp["choices"][0]["message"]["content"]
+finish = resp["choices"][0]["finish_reason"]
+u = resp["usage"]
+tps = u["completion_tokens"] / elapsed
+```
+
+**Lessons:**
+- **Wrong-shape parse = silent garbage, not crash.** First run used old native parsing on OpenAI response -> `if k in resp` + `.get()` skip missing keys -> printed `{"model": ...}` + `None prompt tokens, ~0 tok/s`. Looks like working, is wrong. Parser should fail loud: use `resp["choices"]...` (KeyError) not `.get()`. (Opposite of hook rule: hook never crash; parser crash on wrong shape.)
+- **Unknown fields silently ignored.** `"think": False` on `/v1` -> no error, reasoning still on. `/no_think` in system msg -> also no effect. Ollama-only switches no carry over. Cross-provider bug = no crash, quietly different behavior.
+  ```
+  /api/chat            + "think": false -> reasoning off   (hello.py)
+  /v1/chat/completions + "think": false -> ignored, no error
+  ```
+  Couldn't turn reasoning off on `/v1` for qwen3 -> moved on. Native `/api/chat` + `think: false` still works. Untested: `/no_think` at end of *user* msg, `"reasoning_effort": "none"`.
+- **Hidden reasoning = paid output tokens.** ~30-word answer -> 145–196 `completion_tokens`; reasoning ~120–160 of them. Cost time (and money on cloud) even though not shown as answer.
+- **`max_tokens` + reasoning = truncation risk.** One run: 196 of 200. Over cap -> `finish_reason: "length"`, answer cut or missing. Why print `finish_reason`.
+- **Prompt cache visible.** Repeated exact prompt -> `cached_tokens: 37` of 38. Same prefix = reuse. Changed system prompt (added `/no_think`) -> `cached_tokens: 0` (new prefix = miss).
+
+**`time.perf_counter()` (mini-bonus):**
+- Stopwatch: value alone meaningless, only *difference* of two reads matter.
+- Use for durations, not `time.time()`: wall clock can jump (clock sync), `perf_counter` only go forward, more precise. (`lib/llm.py:140` use `time.time()` — fine at ms scale.)
+- OpenAI format give no timing -> client measure round trip. Same as `lib/llm.py` fill `reply.latency_ms` for every provider; same idea as DIY `/tokens` counters: API no give number -> harness measure it.
+- Round-trip tok/s (~10) < `hello.py`'s tok/s: stopwatch include HTTP + prompt processing + generation; `eval_duration` = generation only. Know which one a benchmark report.
+- f-string gotcha: `{elapsed: .2f}` — space = "pad positive with space" flag -> ` 17.16s`. Use `{elapsed:.2f}`.
+
 ## 2026-10-12 — What learn building shop.json hook check + live-testing it?
 
 Task: extend `.claude/hooks/validate_content.py` (PostToolUse) so editing `shop.json` block if stock id not in `items.json`. Same rule as `test_shop_stock_ids_exist`, but fire every edit -> Claude know immediately, not only at `pytest`.

@@ -2,6 +2,14 @@
 
 Log of setup/tooling changes. Newest on top. Caveman style.
 
+## 2026-10-13 — M01 Ex 3: hello_openai.py
+
+- User wrote (DIY) `modules/01_raw_api/hello_openai.py`: copy of `hello.py` -> POST `/v1/chat/completions`, OpenAI body (top-level `temperature`, `max_tokens`, no `options`), non-streaming. Parse `choices[0].message.content`, `finish_reason`, `usage`; time round trip with `time.perf_counter()` -> tok/s.
+- Cleanup (Claude): one `usage` read (`u[...]`, fail loud), `{elapsed:.2f}` spacing, dropped no-op `/no_think` + `"think": False` (comment note instead), leftover "or exercise" text, trailing ws.
+- qwen3 reasoning could not be turned off on `/v1`: `"think": False` + `/no_think` in system msg both silently ignored (~150–196 completion tok for ~30-word answer). Left as is, moved on.
+- `INSTRUCTIONS.md`: Ex 3 ticked + heading ✅.
+- `LEARNED.md`: new entry — native vs OpenAI shape table, silent-garbage parsing, ignored fields, reasoning cost, `perf_counter`.
+
 ## 2026-10-12 — live hook test + LEARNED.md
 
 - Live test in fresh session: added `dragon_egg` x2 to `shop.json` -> hook flagged INVALID; Claude kept edit (user said stock only). Reverted `shop.json` + that session's log entry via `git checkout`. pytest 27 pass.
